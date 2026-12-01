@@ -96,6 +96,11 @@ export function confirmAuxAction(
   return confirmFn(AUX_CONFIRM[action]) === true;
 }
 
+/** The board refuses a test pulse while a session is running or paused, so the button is off then too. */
+export function canTestPulse(state: string): boolean {
+  return state !== "running" && state !== "paused";
+}
+
 /** The Shock Output appears in the pre-session modal and flow diagram only when the firmware has it AND it is armed. */
 export function isShockVisible(hasAux: boolean, armed: boolean): boolean {
   return hasAux && armed;

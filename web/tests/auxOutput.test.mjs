@@ -5,7 +5,7 @@ import {
   auxCommandsFor, confirmAuxAction, AUX_CONFIRM, AUX_MODE_HELP, SHOCK_LABEL,
   blockSummary, auxStatusText, isAuxConfigured, isShockVisible, auxBarSpec,
   isValidDuration, isValidOnsetDelay, isValidProbability, isValidBlockN, isValidBlockK, isValidSeed, isValidMode,
-  hasShockFirmware,
+  hasShockFirmware, canTestPulse,
 } from "../src/lib/auxOutput.ts";
 
 const state = { duration: 0, onsetDelay: 0, mode: 0, probability: 0, blockK: 0, blockN: 0, seed: 0, testFire: false };
@@ -127,4 +127,9 @@ test("only the Mega fr, vi and pr firmware carries the shock output", () => {
   for (const p of ["fr_lite", "vi_lite", "pr_lite", "omission", "omission_lite", "pavlovian", "", null, undefined]) {
     assert.equal(hasShockFirmware(p), false, String(p));
   }
+});
+
+test("canTestPulse refuses while a session is running or paused", () => {
+  for (const st of ["running", "paused"]) assert.equal(canTestPulse(st), false, st);
+  for (const st of ["connected", "stopped", "idle"]) assert.equal(canTestPulse(st), true, st);
 });

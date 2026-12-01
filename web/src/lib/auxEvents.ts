@@ -62,6 +62,9 @@ export function auxStateFromEvent(aux: AuxUiState, ev: AuxEvent): AuxUiState {
       if (d.error_code === "AUX_PULSE_ACTIVE") {
         return { ...aux, lastError: "Test refused: a shock is still on" };
       }
+      if (d.error_code === "AUX_SESSION_ACTIVE") {
+        return { ...aux, lastError: "Test refused: a session is running" };
+      }
       if (d.error_code === "AUX_PIN_CONFLICT") {
         return { ...aux, lastError: `Pin ${String(d.pin)} is used by another device` };
       }

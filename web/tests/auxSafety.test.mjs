@@ -46,6 +46,13 @@ test("AUX_PULSE_ACTIVE says the test was refused and changes nothing else", () =
   assert.equal(s.configSent, true);
 });
 
+test("AUX_SESSION_ACTIVE says the test was refused during a session and changes nothing else", () => {
+  const s = auxStateFromEvent(base, { kind: "error", data: { device: "AUX", error_code: "AUX_SESSION_ACTIVE", command: 1403 } });
+  assert.equal(s.lastError, "Test refused: a session is running");
+  assert.equal(s.armed, true);
+  assert.equal(s.configSent, true);
+});
+
 test("echo mismatch clears configSent, matching echo keeps it", () => {
   const same = auxStateFromEvent(base, { kind: "config", data: { device: "AUX", duration: 500, probability: 50 } });
   assert.equal(same.configSent, true);
