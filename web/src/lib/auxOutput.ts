@@ -12,6 +12,14 @@ export const AUX_SET_BLOCK_N = 1483;
 export const AUX_SET_SEED = 1484;
 export const AUX_SET_TEST_FIRE = 1485;
 
+/** The firmware builds that carry the shock output: the Mega sketches, never a "_lite" one. */
+const SHOCK_FIRMWARE: readonly string[] = ["fr", "vi", "pr"];
+
+/** True when the named firmware build has the shock output. The live UI asks the board's command list instead. */
+export function hasShockFirmware(paradigm?: string | null): boolean {
+  return SHOCK_FIRMWARE.includes((paradigm ?? "").toLowerCase());
+}
+
 export interface AuxConfig {
   duration: number;
   onsetDelay: number;

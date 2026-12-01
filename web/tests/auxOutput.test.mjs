@@ -5,6 +5,7 @@ import {
   auxCommandsFor, confirmAuxAction, AUX_CONFIRM, AUX_MODE_HELP, SHOCK_LABEL,
   blockSummary, auxStatusText, isAuxConfigured, isShockVisible, auxBarSpec,
   isValidDuration, isValidOnsetDelay, isValidProbability, isValidBlockN, isValidBlockK, isValidSeed, isValidMode,
+  hasShockFirmware,
 } from "../src/lib/auxOutput.ts";
 
 const state = { duration: 0, onsetDelay: 0, mode: 0, probability: 0, blockK: 0, blockN: 0, seed: 0, testFire: false };
@@ -119,4 +120,11 @@ test("shock section is visible only when supported and armed", () => {
 test("flow diagram bar text for independent and block mode", () => {
   assert.deepEqual(auxBarSpec({ mode: 0, probability: 50, blockK: 0, blockN: 0, duration: 200 }), { label: "SHOCK", sublabel: "50% · 200ms" });
   assert.deepEqual(auxBarSpec({ mode: 1, probability: 0, blockK: 2, blockN: 5, duration: 300 }), { label: "SHOCK", sublabel: "2/5 · 300ms" });
+});
+
+test("only the Mega fr, vi and pr firmware carries the shock output", () => {
+  for (const p of ["fr", "vi", "pr", "FR", "Vi"]) assert.equal(hasShockFirmware(p), true, p);
+  for (const p of ["fr_lite", "vi_lite", "pr_lite", "omission", "omission_lite", "pavlovian", "", null, undefined]) {
+    assert.equal(hasShockFirmware(p), false, String(p));
+  }
 });
