@@ -12,6 +12,14 @@ export const AUX_SET_BLOCK_N = 1483;
 export const AUX_SET_SEED = 1484;
 export const AUX_SET_TEST_FIRE = 1485;
 
+/** The firmware builds that carry the shock output: the Mega sketches, never a "_lite" one. */
+const SHOCK_FIRMWARE: readonly string[] = ["fr", "vi", "pr"];
+
+/** True when the named firmware build has the shock output. The live UI asks the board's command list instead. */
+export function hasShockFirmware(paradigm?: string | null): boolean {
+  return SHOCK_FIRMWARE.includes((paradigm ?? "").toLowerCase());
+}
+
 export interface AuxConfig {
   duration: number;
   onsetDelay: number;
@@ -86,6 +94,11 @@ export function confirmAuxAction(
   confirmFn: (message: string) => boolean = globalThis.confirm,
 ): boolean {
   return confirmFn(AUX_CONFIRM[action]) === true;
+}
+
+/** The board refuses a test pulse while a session is running or paused, so the button is off then too. */
+export function canTestPulse(state: string): boolean {
+  return state !== "running" && state !== "paused";
 }
 
 /** The Shock Output appears in the pre-session modal and flow diagram only when the firmware has it AND it is armed. */

@@ -1,6 +1,7 @@
 import type { BoardInfo, BoardType, Session } from "../types";
 import { useSessionStore } from "../store/useSessionStore";
 import { isParadigm } from "../lib/paradigm";
+import { hasShockFirmware } from "../lib/auxOutput";
 import { randomUUID } from "../lib/uuid";
 
 let simulatorTimer: ReturnType<typeof setTimeout> | null = null;
@@ -223,7 +224,7 @@ const TIMEOUT_MODE_MOCK_COMMANDS = [
   { code: 1377, name: "LEVER_LH_SET_TIMEOUT_MODE", description: "0=every active press, 1=reward press only", payload_key: "timeout_mode", payload_type: "int" },
 ];
 
-// TTL shock output — Mega "fr" only (not lite, not Pavlovian). The UI gates the AUX card on 1401.
+// TTL shock output — Mega "fr", "vi" and "pr" only (not lite, not Omission, not Pavlovian). The UI gates the AUX card on 1401.
 const AUX_MOCK_COMMANDS = [
   { code: 1400, name: "AUX_DISARM", description: "Disarm Shock Output", payload_key: null, payload_type: null },
   { code: 1401, name: "AUX_ARM", description: "Arm Shock Output", payload_key: null, payload_type: null },
@@ -242,7 +243,7 @@ export const getCommands = async (id: string) => {
   const session = useSessionStore.getState().sessions.get(id);
   const paradigm = session?.paradigm ?? "fr";
   const base = paradigm.toLowerCase().endsWith("_lite") ? [] : TWO_PHOTON_MOCK_COMMANDS;
-  const aux = paradigm.toLowerCase() === "fr" ? AUX_MOCK_COMMANDS : [];
+  const aux = hasShockFirmware(paradigm) ? AUX_MOCK_COMMANDS : [];
   const timeoutMode = isParadigm(paradigm, "fr", "pr", "vi") ? TIMEOUT_MODE_MOCK_COMMANDS : [];
   return {
     paradigm,

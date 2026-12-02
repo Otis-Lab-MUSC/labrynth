@@ -85,7 +85,7 @@ const DEVICE_DISPLAY_NAMES: Record<string, string> = {
 };
 
 // AUX_1 outcomes are told apart by fill, not just hue: SHOCK solid red, SHOCK_OMITTED hollow
-// (the draw said no), SHOCK_SUPPRESSED hollow dashed amber (blocked by test mode / safety gate).
+// (the draw said no), SHOCK_SUPPRESSED hollow dashed amber (no draw: test mode, or a shock was already on).
 const AUX_EVENT_COLORS: Record<string, string> = {
   SHOCK: "#ff2d2d",
   SHOCK_OMITTED: "#ff8a8a",

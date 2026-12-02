@@ -11,7 +11,7 @@ import { MenuButton } from "./MenuButton";
 import {
   AUX_ARM, AUX_DISARM, AUX_TEST, AUX_SET_DURATION, AUX_SET_ONSET_DELAY, AUX_SET_MODE,
   AUX_SET_PROBABILITY, AUX_SET_BLOCK_K, AUX_SET_BLOCK_N, AUX_SET_SEED, AUX_SET_TEST_FIRE,
-  AUX_MODE_HELP, SHOCK_LABEL, auxCommandsFor, blockSummary, confirmAuxAction,
+  AUX_MODE_HELP, SHOCK_LABEL, auxCommandsFor, blockSummary, canTestPulse, confirmAuxAction,
   isAuxConfigured, isValidBlockK, isValidBlockN, isValidDuration, isValidMode, isValidOnsetDelay,
   isValidProbability, isValidSeed,
 } from "../../lib/auxOutput";
@@ -38,6 +38,7 @@ const FIELD_LABEL: Record<number, string> = {
 
 export function AuxOutputControl({ sessionId }: Props) {
   const aux = useSessionStore((s) => s.sessions.get(sessionId)?.hardwareUi.aux);
+  const sessionState = useSessionStore((s) => s.sessions.get(sessionId)?.state);
   const updateHardwareUi = useSessionStore((s) => s.updateHardwareUi);
 
   const sigs = useCardSyncStore((s) => s.sigs);
@@ -208,7 +209,9 @@ export function AuxOutputControl({ sessionId }: Props) {
         >Disarm</button>
         <button
           onClick={handleTest}
-          className="btn-sm bg-accent text-accent-contrast"
+          disabled={!canTestPulse(sessionState ?? "idle")}
+          title={canTestPulse(sessionState ?? "idle") ? undefined : "No test pulse while a session is running"}
+          className="btn-sm bg-accent text-accent-contrast disabled:opacity-50"
         >Test Pulse</button>
       </div>
       <div className="flex items-center gap-2">
