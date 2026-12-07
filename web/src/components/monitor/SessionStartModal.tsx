@@ -4,11 +4,12 @@ import { useSessionStore } from "../../store/useSessionStore";
 import { useLogStore } from "../../store/useLogStore";
 import { useNavigationStore } from "../../store/useNavigationStore";
 import { getClientForSession } from "../../api/sessionClient";
-import { PRESET_COMMAND_MAP, LASER_MODE_COMMANDS, PAV_LASER_PHASE_COMMANDS, canDispatchParam, isSharedLeverParam, isOperantParadigm, activeLeverOf, leverSchedulerCommands, rewardPump2, filterContradictions } from "../program/devicePresets";
+import { PRESET_COMMAND_MAP, LASER_MODE_COMMANDS, canDispatchParam, isSharedLeverParam, isOperantParadigm, activeLeverOf, leverSchedulerCommands, rewardPump2, filterContradictions } from "../program/devicePresets";
 import { ParadigmFlowDiagram } from "./ParadigmFlowDiagram";
 import { useRewardPump } from "../../hooks/useRewardPump";
 import { ValidationWarningPanel } from "./ValidationWarningPanel";
-import { DEVICE_LABELS, auxParts, formatDeviceParams, laserPhaseActive } from "./hardwareSummary";
+import { DEVICE_LABELS, auxParts, formatDeviceParams } from "./hardwareSummary";
+import { pavLaserCommands } from "../../lib/laserMode";
 import { SHOCK_LABEL, auxStatusText, isShockVisible } from "../../lib/auxOutput";
 import { useFirmwareCommands } from "../../hooks/useFirmwareCommands";
 import { Zap } from "lucide-react";
@@ -76,6 +77,13 @@ export function SessionStartModal() {
     if (!activeSessionId || !session) return;
     if (getDevicesNeedingSettings(session.hardwareUi, { isPavlovian }).length > 0) return;
     if (getMissingLimitFields({ limitType, timeLimit, infusionLimit, delay }).length > 0) return;
+    // A laser mode with no command must stop Start before any command goes out.
+    const pavLaserPlan = isPavlovian ? pavLaserCommands(session.hardwareUi.laser) : { codes: [] as number[] };
+    if (pavLaserPlan.error) {
+      useLogStore.getState().pushLog("error", pavLaserPlan.error);
+      useLogStore.getState().setOpen(true);
+      return;
+    }
 
     // Config validation — non-blocking; falls through on error
     if (!validationAcknowledged) {
@@ -182,15 +190,9 @@ export function SessionStartModal() {
       const laserState = hw.laser;
       if (isPavlovian) {
         // Pavlovian: `mode` (+ `phase`) is authoritative — its UI never touches `contingency`.
-        if (laserState?.mode) {
-          // For trial-paired modes, send contingent (681) first, then filter command
-          if (laserState.mode !== "independent" && laserState.mode !== "contingent" && laserState.mode !== "rh_lever" && laserState.mode !== "lh_lever") {
-            await getClientForSession(activeSessionId)?.sendCommand(activeSessionId,681);
-          }
-          await getClientForSession(activeSessionId)?.sendCommand(activeSessionId,LASER_MODE_COMMANDS[laserState.mode as keyof typeof LASER_MODE_COMMANDS]);
-        }
-        if (laserPhaseActive(isPavlovian, laserState?.mode, laserState?.phase)) {
-          await getClientForSession(activeSessionId)?.sendCommand(activeSessionId,PAV_LASER_PHASE_COMMANDS[laserState.phase as keyof typeof PAV_LASER_PHASE_COMMANDS]);
+        // The plan was checked before anything was sent (pavLaserPlan above).
+        for (const code of pavLaserPlan.codes) {
+          await getClientForSession(activeSessionId)?.sendCommand(activeSessionId, code);
         }
       } else if (laserState?.contingency) {
         // Operant: `contingency` is authoritative routing — `mode` is Pavlovian-only and can be
