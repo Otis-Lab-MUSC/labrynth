@@ -93,6 +93,8 @@ function leverParts(s: LeverUiState, ctx: SummaryContext): string[] {
 }
 
 function cueParts(s: CueUiState, ctx: SummaryContext): string[] {
+  // Pavlovian tones and cue duration live on the Pavlovian card; the cue card's own values are not sent.
+  if (ctx.isPav) return ["Pavlovian settings", ...contingencyParts(s.contingency, ctx)];
   return [`${s.frequency}Hz`, `${s.duration}ms`, ...contingencyParts(s.contingency, ctx)];
 }
 

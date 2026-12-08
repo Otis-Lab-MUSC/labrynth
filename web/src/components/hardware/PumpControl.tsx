@@ -1,4 +1,5 @@
 import { getClientForSession } from "../../api/sessionClient";
+import { deviceTitle } from "../../lib/pavParams";
 import { useSessionStore } from "../../store/useSessionStore";
 import { ContingencySection } from "./ContingencySection";
 import { CardHeader } from "./CardHeader";
@@ -38,6 +39,7 @@ export function PumpControl({ sessionId, label, prefix, paradigm }: Props) {
   const pump = useSessionStore((s) => s.sessions.get(sessionId)?.hardwareUi[storeKey]);
   const siblingPump = useSessionStore((s) => s.sessions.get(sessionId)?.hardwareUi[siblingKey]);
   const updateHardwareUi = useSessionStore((s) => s.updateHardwareUi);
+  const pavParams = useSessionStore((s) => s.sessions.get(sessionId)?.pavlovianParams);
 
   if (!pump) return null;
 
@@ -91,7 +93,7 @@ export function PumpControl({ sessionId, label, prefix, paradigm }: Props) {
       <CardHeader
         sessionId={sessionId}
         cardId={cardId}
-        title={`Pump ${label}`}
+        title={deviceTitle("Pump", label === "2" ? 2 : 1, paradigm, pavParams)}
         pinComponent={prefix === "2" ? "pump2" : "pump"}
         badges={isOperant && armed && !siblingPump?.armed && (
           <span className="rounded px-1.5 py-0.5 text-xs font-mono bg-green-600/20 text-green-400 uppercase tracking-wide">

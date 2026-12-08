@@ -1,7 +1,7 @@
 // Run (from web/): npm test
 import { test } from "vitest";
 import assert from "node:assert/strict";
-import { auxParts, DEVICE_LABELS } from "../src/components/monitor/hardwareSummary.ts";
+import { auxParts, DEVICE_LABELS, formatDeviceParams } from "../src/components/monitor/hardwareSummary.ts";
 import { SHOCK_LABEL } from "../src/lib/auxOutput.ts";
 
 const base = { armed: false, duration: 500, onsetDelay: 0, mode: 0, probability: 25, blockK: 0, blockN: 0, seed: 0, testFire: false, configSent: true };
@@ -35,4 +35,11 @@ test("block mode with N unset", () => {
 test("onset is always shown, even when zero", () => {
   assert.ok(auxParts({ ...base, onsetDelay: 0 }).includes("Onset:0ms"));
   assert.ok(auxParts({ ...base, onsetDelay: 40 }).includes("Onset:40ms"));
+});
+
+test("a Pavlovian cue row does not show the cue card's hidden tone and duration", () => {
+  const cue = { armed: true, frequency: 12000, duration: 2000, contingency: { leverFilter: "none", delay: 0 } };
+  const pav = { isPav: true, pressContingent: false, timeoutModeApplies: false, timeoutApplies: true };
+  assert.equal(formatDeviceParams("primaryCue", cue, pav), "Pavlovian settings");
+  assert.equal(formatDeviceParams("primaryCue", cue, { ...pav, isPav: false }), "12000Hz  2000ms");
 });
