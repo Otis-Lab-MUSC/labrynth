@@ -1,4 +1,5 @@
 import { getClientForSession } from "../../api/sessionClient";
+import { deviceTitle } from "../../lib/pavParams";
 import { useSessionStore } from "../../store/useSessionStore";
 import { ContingencySection } from "./ContingencySection";
 import { CardHeader } from "./CardHeader";
@@ -27,6 +28,7 @@ export function CueControl({ sessionId, label, prefix, paradigm }: Props) {
   const storeKey = STORE_KEY[prefix];
   const cue = useSessionStore((s) => s.sessions.get(sessionId)?.hardwareUi[storeKey]);
   const updateHardwareUi = useSessionStore((s) => s.updateHardwareUi);
+  const pavParams = useSessionStore((s) => s.sessions.get(sessionId)?.pavlovianParams);
 
   if (!cue) return null;
 
@@ -51,7 +53,7 @@ export function CueControl({ sessionId, label, prefix, paradigm }: Props) {
       <CardHeader
         sessionId={sessionId}
         cardId={cardId}
-        title={`Cue ${label}`}
+        title={deviceTitle("Cue", label === "2" ? 2 : 1, paradigm, pavParams)}
         pinComponent={prefix === "2" ? "cue2" : "cue"}
         uploads={uploads}
         armed={armed}

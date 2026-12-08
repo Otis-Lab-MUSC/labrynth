@@ -14,10 +14,10 @@ import { SHOCK_LABEL, auxStatusText, isShockVisible } from "../../lib/auxOutput"
 import { useFirmwareCommands } from "../../hooks/useFirmwareCommands";
 import { Zap } from "lucide-react";
 import type { ValidationResult } from "../../api/client";
+import type { Session } from "../../types";
 
-// Shared with PavlovianSettings so the start-summary labels every param the
-// registry can surface (incl. re-enabled 212/215/219), with no separate drift.
-import { LABEL_OVERRIDES as PAV_CODE_LABELS } from "../program/pavLabels";
+// Shared with PavlovianSettings: labels, groups, ranges and the pre-send check.
+import { PAV_FIELDS, groupOfCode, pavLabel, pavOwnsDeviceParam, pavStartCommands, pavStartProblems } from "../../lib/pavParams";
 import { isParadigm } from "../../lib/paradigm";
 import { getDevicesNeedingSettings } from "../../lib/hardwareReadiness";
 import { describeMissingFields } from "../../lib/cardSet";
@@ -41,6 +41,7 @@ export function SessionStartModal() {
   const [validationResult, setValidationResult] = useState<ValidationResult | null>(null);
   const [validationAcknowledged, setValidationAcknowledged] = useState(false);
   const [validatorUnavailable, setValidatorUnavailable] = useState(false);
+  const [startError, setStartError] = useState<string | null>(null);
 
   // Inline-editable limit fields
   const [limitType, setLimitType] = useState("");
@@ -71,12 +72,18 @@ export function SessionStartModal() {
     setValidationResult(null);
     setValidationAcknowledged(false);
     setValidatorUnavailable(false);
+    setStartError(null);
   }, [startModalOpen, session?.id]);
 
-  const handleStart = useCallback(async () => {
+  // `acknowledged` comes in as an argument: the warning panel's Proceed calls this in the same tick
+  // it sets validationAcknowledged, so the state would still read false and re-run validation.
+  const handleStart = useCallback(async (acknowledged = false) => {
     if (!activeSessionId || !session) return;
     if (getDevicesNeedingSettings(session.hardwareUi, { isPavlovian }).length > 0) return;
     if (getMissingLimitFields({ limitType, timeLimit, infusionLimit, delay }).length > 0) return;
+    // Every Pavlovian value is checked before the first send: the backend refuses an out-of-range
+    // command, and the ones already sent would leave the board half set up.
+    if (isPavlovian && pavProblemsFor(session).length > 0) return;
     // A laser mode with no command must stop Start before any command goes out.
     const pavLaserPlan = isPavlovian ? pavLaserCommands(session.hardwareUi.laser) : { codes: [] as number[] };
     if (pavLaserPlan.error) {
@@ -86,7 +93,7 @@ export function SessionStartModal() {
     }
 
     // Config validation — non-blocking; falls through on error
-    if (!validationAcknowledged) {
+    if (!validationAcknowledged && !acknowledged) {
       setValidating(true);
       try {
         const result = await getClientForSession(activeSessionId)?.validateConfig({
@@ -124,8 +131,8 @@ export function SessionStartModal() {
 
       // Send Pavlovian params before starting
       if (session.paradigm === "pavlovian" && session.pavlovianParams) {
-        for (const [code, value] of Object.entries(session.pavlovianParams)) {
-          await getClientForSession(activeSessionId)?.sendCommand(activeSessionId,Number(code), value);
+        for (const [code, value] of pavStartCommands(session.pavlovianParams)) {
+          await getClientForSession(activeSessionId)?.sendCommand(activeSessionId, code, value);
         }
       }
 
@@ -166,6 +173,7 @@ export function SessionStartModal() {
             // A command the backend does not declare for this paradigm 400s, and that
             // throw aborts this try before startProgram() — see PARAM_PARADIGMS.
             if (!canDispatchParam(paramKey, paradigm)) continue;
+            if (pavOwnsDeviceParam(deviceKey, paramKey, paradigm)) continue;
             // Scheduler-wide in firmware: sent once after this loop, not per lever.
             if (isSharedLeverParam(deviceKey, paramKey)) continue;
             if (state[paramKey] !== undefined && state[paramKey] !== null) {
@@ -220,8 +228,9 @@ export function SessionStartModal() {
       useNavigationStore.getState().setActivePanel("monitor");
       setStartModalOpen(false);
     } catch (e) {
-      useLogStore.getState().pushLog("error", e instanceof Error ? e.message : "Failed to start program");
-      useLogStore.getState().setOpen(true);
+      const message = e instanceof Error ? e.message : "Failed to start program";
+      setStartError(message);
+      useLogStore.getState().pushLog("error", message);
     } finally {
       setStarting(false);
     }
@@ -237,7 +246,8 @@ export function SessionStartModal() {
   const pavNoCuesArmed = isPavlovian && !hw.primaryCue.armed && !hw.secondaryCue.armed;
   const devicesNeedingSettings = getDevicesNeedingSettings(hw, { isPavlovian });
   const missingLimits = getMissingLimitFields({ limitType, timeLimit, infusionLimit, delay });
-  const isBlockedByMissingSettings = devicesNeedingSettings.length > 0 || missingLimits.length > 0;
+  const pavProblems = isPavlovian ? pavProblemsFor(session) : [];
+  const isBlockedByMissingSettings = devicesNeedingSettings.length > 0 || missingLimits.length > 0 || pavProblems.length > 0;
 
   return createPortal(
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60">
@@ -257,6 +267,7 @@ export function SessionStartModal() {
                   </li>
                 ))}
                 {missingLimits.length > 0 && <li>Limits: {describeMissingFields(missingLimits)}</li>}
+                {pavProblems.map((p) => <li key={p}>Pavlovian: {p}</li>)}
               </ul>
             </div>
           )}
@@ -317,7 +328,7 @@ export function SessionStartModal() {
           {/* Program Settings (read-only) */}
           <section>
             <h3 className="text-sm font-medium text-theme-text/60 uppercase tracking-wide mb-2">Program Settings</h3>
-            {session.paradigmSettings ? (
+            {!isPavlovian && session.paradigmSettings ? (
               <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-sm">
                 {isParadigm(paradigm, "fr", "pr") && (
                   <>
@@ -340,14 +351,12 @@ export function SessionStartModal() {
               </div>
             ) : isPavlovian && session.pavlovianParams ? (
               <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-sm">
-                {Object.entries(session.pavlovianParams)
-                  .sort(([a], [b]) => Number(a) - Number(b))
-                  .map(([code, value]) => (
-                    <span key={code} className="contents">
-                      <span className="text-theme-text/60">{PAV_CODE_LABELS[Number(code)] ?? `Code ${code}`}:</span>
-                      <span className="font-mono">{value}</span>
-                    </span>
-                  ))}
+                {pavStartCommands(session.pavlovianParams).map(([code, value]) => (
+                  <span key={code} className="contents">
+                    <span className="text-theme-text/60">{pavSummaryLabel(code, session.pavlovianParams?.[212] === 1)}:</span>
+                    <span className="font-mono">{value}</span>
+                  </span>
+                ))}
               </div>
             ) : (
               <p className="text-sm text-theme-text/60">Using defaults</p>
@@ -456,9 +465,15 @@ export function SessionStartModal() {
               onProceed={() => {
                 setValidationAcknowledged(true);
                 setValidationResult(null);
-                handleStart();
+                handleStart(true);
               }}
             />
+          )}
+
+          {startError && (
+            <div className="rounded border border-red-500/60 bg-red-500/10 p-3 text-sm text-red-300" role="alert">
+              The session did not start: {startError}
+            </div>
           )}
 
           {/* Actions */}
@@ -475,7 +490,7 @@ export function SessionStartModal() {
               Back to Settings
             </button>
             <button
-              onClick={handleStart}
+              onClick={() => handleStart()}
               disabled={starting || validating || session.state === "running" || isBlockedByMissingSettings}
               title={isBlockedByMissingSettings ? "Some settings are missing" : undefined}
               className="rounded bg-green-600 px-6 py-2 text-white font-mono hover:bg-green-700 disabled:opacity-50"
@@ -492,4 +507,19 @@ export function SessionStartModal() {
     </div>,
     document.body
   );
+}
+
+/** Pavlovian problems for the codes this board offers (every known code before the list arrives). */
+function pavProblemsFor(session: Session): string[] {
+  const known = Object.keys(PAV_FIELDS).map(Number);
+  const fw = session.firmwareCommands?.map((c) => c.code);
+  const offered = fw ? known.filter((c) => fw.includes(c)) : known;
+  const hw = session.hardwareUi;
+  return pavStartProblems(session.pavlovianParams ?? {}, { cue1: hw.primaryCue.armed, cue2: hw.secondaryCue.armed }, offered);
+}
+
+/** "CS+: Trials" for a trial-type setting; shared timing keeps its plain label. */
+function pavSummaryLabel(code: number, counterbalance: boolean): string {
+  const g = groupOfCode(code, counterbalance);
+  return g === "shared" ? pavLabel(code) : `${g === "cs_plus" ? "CS+" : "CS-"}: ${pavLabel(code)}`;
 }
