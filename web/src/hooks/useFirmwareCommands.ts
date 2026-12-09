@@ -7,7 +7,7 @@ import type { CommandSpec } from "../types";
 /** MICROSCOPE_ARM — present only on two-photon-capable firmware. */
 const MICROSCOPE_ARM = 901;
 
-/** AUX_ARM — present only on firmware with the TTL shock output (Mega fr). */
+/** AUX_ARM — present only on firmware with the TTL shock output (Mega fr, vi and pr). */
 const AUX_ARM = 1401;
 
 /**
