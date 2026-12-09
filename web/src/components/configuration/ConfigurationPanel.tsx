@@ -5,7 +5,7 @@ import { defaultHardwareUiState } from "../../store/useSessionStore";
 import { ParadigmSettings } from "../program/ParadigmSettings";
 import { PavlovianSettings } from "../program/PavlovianSettings";
 import { LimitConfig } from "../program/LimitConfig";
-import { DEVICE_PRESETS, PRESET_COMMAND_MAP, LASER_MODE_COMMANDS, PAV_LASER_PHASE_COMMANDS, canDispatchParam, isSharedLeverParam, activeLeverOf, leverSchedulerCommands, rewardPump2 } from "../program/devicePresets";
+import { DEVICE_PRESETS, PRESET_COMMAND_MAP, LASER_MODE_COMMANDS, canDispatchParam, isSharedLeverParam, activeLeverOf, leverSchedulerCommands, rewardPump2 } from "../program/devicePresets";
 import type { DevicePreset } from "../program/devicePresets";
 import { SESSION_PRESETS, SessionPresetCard, buildPresetFromSession, resolveParadigmSettings, resolveLimits, SavePresetDialog } from "../program/presets";
 import type { SessionPreset } from "../program/presets";
@@ -23,7 +23,7 @@ import { SLMControl } from "../hardware/SLMControl";
 import { AuxOutputControl } from "../hardware/AuxOutputControl";
 import { usePinOverridesHydration } from "../hardware/usePinOverridesHydration";
 import { useTutorialStore } from "../../store/useTutorialStore";
-import { laserPhaseActive } from "../monitor/hardwareSummary";
+import { pavLaserCommands } from "../../lib/laserMode";
 import { useFirmwareCommands } from "../../hooks/useFirmwareCommands";
 import { useLogStore } from "../../store/useLogStore";
 import { isParadigm } from "../../lib/paradigm";
@@ -320,17 +320,10 @@ export function ConfigurationPanel() {
       // hardwareSummary.ts's laserParts() and SessionStartModal.tsx's session-start dispatch).
       const laserState = preset.hardware.laser as LaserUiState | undefined;
       if (isPav) {
-        if (laserState?.mode) {
-          // Pavlovian trial-paired modes require contingent (681) before filter command
-          if (laserState.mode !== "independent" && laserState.mode !== "contingent" && laserState.mode !== "rh_lever" && laserState.mode !== "lh_lever") {
-            await send(681);
-          }
-          await send(LASER_MODE_COMMANDS[laserState.mode]);
-        }
-        // 2c. Send laser phase command if Pavlovian preset specifies a phase
-        if (laserPhaseActive(isPav, laserState?.mode, laserState?.phase)) {
-          await send(PAV_LASER_PHASE_COMMANDS[laserState.phase]);
-        }
+        // 2c. Mode, filter and phase in one plan (lib/laserMode.ts); an unknown mode sends nothing.
+        const plan = pavLaserCommands(laserState);
+        if (plan.error) failures.push(`laser: ${plan.error}`);
+        for (const code of plan.codes) await send(code);
       } else if (laserState?.contingency) {
         const contingencyCommand = {
           any: LASER_MODE_COMMANDS.contingent,
@@ -442,16 +435,14 @@ export function ConfigurationPanel() {
       // above for why Pavlovian uses `mode` and operant uses `contingency`).
       const laserState = preset.hardware.laser as LaserUiState | undefined;
       if (isPav) {
-        if (laserState?.mode) {
-          // Pavlovian trial-paired modes require contingent (681) before filter command
-          if (laserState.mode !== "independent" && laserState.mode !== "contingent" && laserState.mode !== "rh_lever" && laserState.mode !== "lh_lever") {
-            await getClientForSession(activeSessionId)?.sendCommand(activeSessionId,681);
-          }
-          await getClientForSession(activeSessionId)?.sendCommand(activeSessionId,LASER_MODE_COMMANDS[laserState.mode]);
+        // One plan for mode, filter and phase (lib/laserMode.ts); an unknown mode sends nothing.
+        const plan = pavLaserCommands(laserState);
+        if (plan.error) {
+          useLogStore.getState().pushLog("error", plan.error);
+          useLogStore.getState().setOpen(true);
         }
-        // Send laser phase command if preset specifies a phase
-        if (laserPhaseActive(isPav, laserState?.mode, laserState?.phase)) {
-          await getClientForSession(activeSessionId)?.sendCommand(activeSessionId,PAV_LASER_PHASE_COMMANDS[laserState.phase]);
+        for (const code of plan.codes) {
+          await getClientForSession(activeSessionId)?.sendCommand(activeSessionId, code);
         }
       } else if (laserState?.contingency) {
         const contingencyCommand = {

@@ -16,7 +16,7 @@
   "ruff_S110": 0,
   "ruff_T20": 12,
   "web_console_calls": 0,
-  "web_eslint_disable": 5,
+  "web_eslint_disable": 4,
   "web_eslint_errors": 0,
   "web_eslint_warnings": 69,
   "web_explicit_any": 0,

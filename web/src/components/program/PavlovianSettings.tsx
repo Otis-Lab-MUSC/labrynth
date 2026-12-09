@@ -2,53 +2,36 @@ import { useState, useEffect } from "react";
 import { getClientForSession } from "../../api/sessionClient";
 import { useSessionStore } from "../../store/useSessionStore";
 import type { CommandSpec } from "../../types";
-import { ITI_CODES, PULSE_CODES, labelForCode } from "./pavLabels";
 import { CardHeader } from "../hardware/CardHeader";
 import { asUpload } from "../../lib/cardSet";
 import { FieldUpload } from "../hardware/FieldUpload";
+import {
+  PAV_FIELDS, ITI_ORDER, cueOfRole, groupOfCode, pavFieldProblem, pavLabel, seedPavParams,
+  type PavGroup, type PavRole,
+} from "../../lib/pavParams";
 
 interface Props {
   sessionId: string;
 }
 
+// Display order inside each group.
+const ORDER = [212, 208, 209, 206, 207, 210, 211, 374, 375, 384, 385, 219, 213, 214, 215, ...ITI_ORDER];
+const rank = (code: number) => (ORDER.includes(code) ? ORDER.indexOf(code) : ORDER.length + code);
+const ROLE_NAME: Record<PavRole, string> = { cs_plus: "CS+", cs_minus: "CS-" };
+
 /**
- * Fallback defaults for codes not supplied by an applied preset (or a fresh
- * session with no preset). The registry decides *which* params render; these
- * supply sane initial values. Codes absent here default to 0.
+ * Pavlovian settings, grouped by who they belong to: one panel per trial type (with the cue and
+ * pump it plays on) and one for timing that applies to both. The list of codes comes from reacher's
+ * command registry; layout and ranges come from lib/pavParams. Fields that cannot run at 0 start
+ * blank, and nothing is predefined until a preset fills it.
  */
-const CODE_DEFAULTS: Record<number, number> = {
-  206: 100,   // CS+ Reward Prob (%)
-  207: 0,     // CS- Reward Prob (%)
-  208: 50,    // CS+ Count
-  209: 50,    // CS- Count
-  212: 0,     // Counterbalance (off)
-  214: 1000,  // Trace Interval (ms)
-  215: 5000,  // Consumption Window (ms) — must be >= 1 (backend bound)
-  219: 0,     // Pulse Config
-  374: 0,     // CS+ Pulse On (ms) — continuous
-  375: 0,     // CS+ Pulse Off (ms)
-  384: 200,   // CS- Pulse On (ms)
-  385: 200,   // CS- Pulse Off (ms)
-};
-
-const ITI_FALLBACK = { 216: 30000, 217: 10000, 218: 90000 } as const;
-
-const [ITI_MEAN, ITI_MIN, ITI_MAX] = ITI_CODES;
-
 export function PavlovianSettings({ sessionId }: Props) {
   const session = useSessionStore((s) => s.sessions.get(sessionId));
   const setPavlovianParams = useSessionStore((s) => s.setPavlovianParams);
-
-  // Pavlovian param list is sourced from reacher's command registry (already
-  // paradigm-filtered + deprecation-stripped server-side), so re-enabled or
-  // newly added params surface automatically with no frontend code change.
   const [specs, setSpecs] = useState<CommandSpec[]>([]);
   const [values, setValues] = useState<Record<number, number>>({});
-  const [itiMean, setItiMean] = useState(() => session?.pavlovianParams?.[ITI_MEAN] ?? ITI_FALLBACK[216]);
-  const [itiMin, setItiMin] = useState(() => session?.pavlovianParams?.[ITI_MIN] ?? ITI_FALLBACK[217]);
-  const [itiMax, setItiMax] = useState(() => session?.pavlovianParams?.[ITI_MAX] ?? ITI_FALLBACK[218]);
+  const [seeded, setSeeded] = useState(false);
 
-  // Fetch the registry-driven command set for this session's paradigm.
   useEffect(() => {
     let cancelled = false;
     getClientForSession(sessionId)
@@ -62,173 +45,106 @@ export function PavlovianSettings({ sessionId }: Props) {
     };
   }, [sessionId, session?.paradigm]);
 
-  // Partition the dynamic command set into the three UI groups. Pulse codes live
-  // in the 3xx range, so partition by explicit code sets rather than a range.
-  const isSettable = (s: CommandSpec) => s.payload_key != null;
-  const scalarParams = specs.filter(
-    (s) => isSettable(s) && s.code >= 206 && s.code <= 219 && !ITI_CODES.includes(s.code as (typeof ITI_CODES)[number]),
-  );
-  const pulseParams = specs.filter((s) => PULSE_CODES.includes(s.code as (typeof PULSE_CODES)[number]));
-  const itiPresent = ITI_CODES.every((c) => specs.some((s) => s.code === c));
+  const offered = specs
+    .filter((s) => s.payload_key != null && ((s.code >= 206 && s.code <= 219) || PAV_FIELDS[s.code]))
+    .map((s) => s.code)
+    .sort((a, b) => rank(a) - rank(b));
 
-  // Seed scalar + pulse values once the spec list arrives (or the session
-  // changes). Keyed on (sessionId, specs) so user edits within a session aren't
-  // clobbered. Values prefer stored params, then preset/local default, then 0.
-  // `hasStoredParams` is in the dep list, not `pavlovianParams` itself: a "Full Reset"
-  // nulls the stored params underneath a panel that never unmounts
-  // (useSessionStore.resetSessionData), and keying only on (sessionId, specs) left these
-  // inputs showing the pre-reset configuration while the store held nothing — and
-  // SessionStartModal.tsx:117 guards the whole Pavlovian dispatch on that store value
-  // being truthy, so the board would have been left on its own defaults with the panel
-  // still displaying a full trial structure. Depending on the params object itself would
-  // instead loop, since the sync effect below rewrites it on every change; a boolean only
-  // flips on the null/non-null transition this needs to catch.
+  // Seed once the spec list arrives, and again when a Full Reset nulls the stored params under
+  // this panel (it never unmounts). Keyed on the null/non-null flip, not the params object, since
+  // the sync effect below rewrites that object on every edit.
   const hasStoredParams = !!session?.pavlovianParams;
   useEffect(() => {
     if (specs.length === 0) return;
-    const stored = session?.pavlovianParams;
-    const next: Record<number, number> = {};
-    for (const p of [...scalarParams, ...pulseParams]) {
-      next[p.code] = stored?.[p.code] ?? CODE_DEFAULTS[p.code] ?? 0;
-    }
-    setValues(next);
-    // ITI lives outside `values`, so a reset has to return it to the fallbacks too —
-    // only when nothing is stored, or this would overwrite the user's ITI on every
-    // re-seed.
-    if (!stored) {
-      setItiMean(ITI_FALLBACK[216]);
-      setItiMin(ITI_FALLBACK[217]);
-      setItiMax(ITI_FALLBACK[218]);
-    }
+    setValues(seedPavParams(offered, session?.pavlovianParams ?? null));
+    setSeeded(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sessionId, specs, hasStoredParams]);
 
-  const getItiValues = (): Record<number, number> => ({ [ITI_MEAN]: itiMean, [ITI_MIN]: itiMin, [ITI_MAX]: itiMax });
-
-  const getAllValues = (): Record<number, number> => ({
-    ...values,
-    ...(itiPresent ? getItiValues() : {}),
-  });
-
-  // Sync to store once seeded (guard against clobbering with an empty map before
-  // the spec list has loaded).
   useEffect(() => {
-    if (Object.keys(values).length === 0) return;
-    setPavlovianParams(sessionId, getAllValues());
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [values, itiMean, itiMin, itiMax, sessionId]);
+    if (!seeded) return;
+    setPavlovianParams(sessionId, values);
+  }, [values, seeded, sessionId, setPavlovianParams]);
 
-  const update = (code: number, val: number) => setValues((prev) => ({ ...prev, [code]: val }));
+  const update = (code: number, raw: string) =>
+    setValues((prev) => {
+      const next = { ...prev };
+      if (raw === "") delete next[code];
+      else next[code] = Number(raw);
+      return next;
+    });
 
-  const itiValid = itiMin <= itiMean && itiMean <= itiMax && itiMin >= 0 && itiMax > 0;
-
+  const counterbalance = values[212] === 1;
+  const hw = session?.hardwareUi;
+  const armed = { cue1: !!hw?.primaryCue.armed, cue2: !!hw?.secondaryCue.armed };
   const send = (code: number, value?: number) => getClientForSession(sessionId)?.sendCommand(sessionId, code, value);
+  const specLabel = (code: number) => pavLabel(code, specs.find((s) => s.code === code)?.description);
+  const inRange = (code: number) => {
+    const f = PAV_FIELDS[code];
+    const v = values[code];
+    return v !== undefined && (!f || (v >= f.min && v <= f.max));
+  };
+  const uploadFor = (code: number) =>
+    asUpload({ code, value: values[code], valid: inRange(code), label: specLabel(code), required: true });
+  // Nothing renders before the seed: each upload button takes its first value as the baseline, so an
+  // unseeded blank would mark every seeded 0 as an unsent change.
+  const shown = seeded ? offered : [];
+  const uploads = shown.map(uploadFor);
+  const inGroup = (g: PavGroup) => shown.filter((c) => groupOfCode(c, counterbalance) === g);
+  const itiShown = ITI_ORDER.every((c) => offered.includes(c));
+  const itiBad = itiShown && ITI_ORDER.every(inRange) && !(values[217] <= values[216] && values[216] <= values[218]);
 
-  const uploadFor = (code: number, value: number, valid = true) =>
-    asUpload({ code, value, valid, label: labelForCode(code, specs), required: true });
-  const iti = getItiValues();
-  const uploads = [...scalarParams, ...pulseParams].map((p) => uploadFor(p.code, values[p.code] ?? 0));
-  if (itiPresent) for (const code of ITI_CODES) uploads.push(uploadFor(code, iti[code], itiValid));
-  const upload = (code: number, value: number, valid = true) => (
-    <FieldUpload sessionId={sessionId} cardId="pavlovian" field={uploadFor(code, value, valid)} send={send} />
-  );
+  const row = (code: number) => {
+    const f = PAV_FIELDS[code];
+    const bad = pavFieldProblem(code, values[code], armed) !== null;
+    return (
+      <div key={code} className="flex items-center gap-2">
+        <label className="text-sm flex-1 text-theme-text/60">{specLabel(code)}:</label>
+        {f?.bool ? (
+          <input type="checkbox" checked={values[code] === 1}
+            onChange={(e) => update(code, e.target.checked ? "1" : "0")} className="h-4 w-4 accent-accent" />
+        ) : (
+          <input type="number" value={values[code] ?? ""} placeholder="not set" min={f?.min} max={f?.max}
+            onChange={(e) => update(code, e.target.value)}
+            className={`w-24 input-base${bad ? " border-red-500" : ""}`} />
+        )}
+        <FieldUpload sessionId={sessionId} cardId="pavlovian" field={uploadFor(code)} send={send} />
+      </div>
+    );
+  };
 
+  const rolePanel = (role: PavRole) => {
+    const n = cueOfRole(role, counterbalance);
+    return (
+      <section key={role} className="rounded border border-theme-border p-3 space-y-2">
+        <h4 className="text-sm font-semibold text-theme-text">{ROLE_NAME[role]} trials</h4>
+        <p className="text-xs text-theme-text/50">Plays on Cue {n}, rewards from Pump {n}.</p>
+        {inGroup(role).map(row)}
+      </section>
+    );
+  };
+
+  const shared = inGroup("shared");
   return (
     <div className="card">
-      <CardHeader
-        sessionId={sessionId}
-        cardId="pavlovian"
-        title="Pavlovian Parameters"
-        uploads={uploads}
-      />
-      <div className="grid gap-2 sm:grid-cols-2">
-        {scalarParams.map((p) => (
-          <div key={p.code} className="flex items-center gap-2">
-            <label className="text-sm flex-1 text-theme-text/60">{labelForCode(p.code, specs)}:</label>
-            {p.payload_type === "bool" ? (
-              <input
-                type="checkbox"
-                checked={values[p.code] === 1}
-                onChange={(e) => update(p.code, e.target.checked ? 1 : 0)}
-                className="h-4 w-4 accent-accent"
-              />
-            ) : (
-              <input
-                type="number"
-                value={values[p.code] ?? 0}
-                onChange={(e) => update(p.code, +e.target.value)}
-                className="w-20 input-base"
-              />
-            )}
-            {upload(p.code, values[p.code] ?? 0)}
-          </div>
-        ))}
+      <CardHeader sessionId={sessionId} cardId="pavlovian" title="Pavlovian Parameters" uploads={uploads} />
+      <div className="grid gap-3 lg:grid-cols-2">
+        {rolePanel("cs_plus")}
+        {rolePanel("cs_minus")}
       </div>
-
-      {/* Pulse Configuration */}
-      {pulseParams.length > 0 && (
-        <div className="mt-4 border-t border-theme-border pt-4">
-          <span className="text-sm font-medium text-theme-text">Pulse Configuration</span>
-          <p className="text-xs text-theme-text/40 mt-1">Set pulse ON to 0 for continuous tone. CS+ defaults to continuous; CS- defaults to 200ms/200ms pulsed.</p>
-          <div className="grid gap-2 sm:grid-cols-2 mt-3">
-            {pulseParams.map((p) => (
-              <div key={p.code} className="flex items-center gap-2">
-                <label className="text-sm flex-1 text-theme-text/60">{labelForCode(p.code, specs)}:</label>
-                <input
-                  type="number"
-                  value={values[p.code] ?? 0}
-                  min={0} max={60000}
-                  onChange={(e) => update(p.code, +e.target.value)}
-                  className="w-20 input-base"
-                />
-                {upload(p.code, values[p.code] ?? 0)}
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* ITI Configuration */}
-      {itiPresent && (
-        <div className="mt-4 border-t border-theme-border pt-4">
-          <span className="text-sm font-medium text-theme-text">ITI Distribution</span>
-          {!itiValid && (
-            <p className="text-xs text-red-500 mt-1">ITI values must satisfy: Min &le; Mean &le; Max (all &ge; 0, Max &gt; 0)</p>
+      {shared.length > 0 && (
+        <section className="mt-3 rounded border border-theme-border p-3 space-y-2">
+          <h4 className="text-sm font-semibold text-theme-text">Both trial types</h4>
+          {counterbalance && (
+            <p className="text-xs text-amber-400">
+              Counterbalance is on: CS+ plays on Cue 2 and Pump 2, CS- on Cue 1 and Pump 1. Each cue keeps its own tone.
+            </p>
           )}
-          <div className="grid gap-2 mt-3">
-            <div className="flex items-center gap-2">
-              <label className="text-sm flex-1 text-theme-text/60">ITI Mean (ms):</label>
-              <input
-                type="number"
-                value={itiMean} min={0} max={600000}
-                onChange={(e) => setItiMean(+e.target.value)}
-                className="w-24 input-base"
-              />
-              {upload(ITI_MEAN, itiMean, itiValid)}
-            </div>
-            <div className="flex items-center gap-2">
-              <label className="text-sm flex-1 text-theme-text/60">ITI Min (ms):</label>
-              <input
-                type="number"
-                value={itiMin} min={0} max={600000}
-                onChange={(e) => setItiMin(+e.target.value)}
-                className="w-24 input-base"
-              />
-              {upload(ITI_MIN, itiMin, itiValid)}
-            </div>
-            <div className="flex items-center gap-2">
-              <label className="text-sm flex-1 text-theme-text/60">ITI Max (ms):</label>
-              <input
-                type="number"
-                value={itiMax} min={0} max={600000}
-                onChange={(e) => setItiMax(+e.target.value)}
-                className="w-24 input-base"
-              />
-              {upload(ITI_MAX, itiMax, itiValid)}
-            </div>
-          </div>
-        </div>
+          {itiBad && <p className="text-xs text-red-500">ITI must satisfy min ≤ mean ≤ max.</p>}
+          <div className="grid gap-2 sm:grid-cols-2">{shared.map(row)}</div>
+        </section>
       )}
+      <p className="mt-2 text-xs text-theme-text/40">Blank fields must be set before the session can start.</p>
     </div>
   );
 }

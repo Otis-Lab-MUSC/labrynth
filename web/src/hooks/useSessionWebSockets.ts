@@ -9,6 +9,7 @@ import { useLogStore } from "../store/useLogStore";
 import { useAppStore } from "../store/useAppStore";
 import { getClientForSession } from "../api/sessionClient";
 import { auxStateFromEvent } from "../lib/auxEvents";
+import { laserEchoPatch } from "../lib/laserMode";
 import { cardSyncKey, useCardSyncStore } from "../store/useCardSyncStore";
 
 /** The board lost the shock settings (reflash, reconnect): its upload buttons must ask again. */
@@ -184,7 +185,16 @@ function handleMessage(msg: WSMessage) {
             if (typeof raw.duration === "number") patch.duration = raw.duration;
             if (typeof raw.reinforced === "boolean") patch.reinforced = raw.reinforced;
             if (typeof raw.timeout === "number") patch.timeout = raw.timeout;
-            if (typeof raw.mode === "string") patch.mode = raw.mode;
+            if (raw.device === "LASER") {
+              // The board answers in uppercase and the backend's own rows in lowercase; map both,
+              // never copy, or an Independent pick flips the card back to Trial-Paired.
+              const echo = laserEchoPatch(raw as unknown as Record<string, unknown>, prev.laser ?? {});
+              Object.assign(patch, echo.patch);
+              if (echo.unknown.length > 0) {
+                log("ws.laser_echo_unknown", { unknown: echo.unknown }, "warn",
+                    { msg: "Laser config word not understood; card left as is", src: "hooks/useSessionWebSockets", sessionId: msg.session_id });
+              }
+            } else if (typeof raw.mode === "string") patch.mode = raw.mode;
             if (typeof raw.pin === "number") patch.pin = raw.pin;
             if (raw.device === "AUX") {
               // Firmware snake_case -> UI camelCase; AUX mode is numeric (0/1), unlike the laser's string mode.
