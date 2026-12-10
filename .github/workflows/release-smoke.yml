@@ -1,0 +1,93 @@
+name: Release smoke
+
+# Smoke-test a published release's CLI bundle on Windows and macOS runners:
+# download from the release, check it against SHA256SUMS, unpack, start the
+# bundle's backend, run one simulator session with a zip export, and ask for
+# an update offer. Linux is covered by the bench soak on the lab host; this is
+# the only macOS coverage. Read-only: it downloads public assets and writes
+# nothing back. A pull request that changes this workflow or its script tests
+# the newest release (prereleases included).
+on:
+  pull_request:
+    paths:
+      - .github/workflows/release-smoke.yml
+      - scripts/release-smoke.py
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to test (e.g. v3.0.1-rc.2)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-smoke-${{ github.ref }}-${{ inputs.tag }}
+  cancel-in-progress: true
+
+jobs:
+  smoke:
+    name: smoke (${{ matrix.platform }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            platform: windows-x64
+          - os: macos-latest
+            platform: macos-arm64
+    defaults:
+      run:
+        shell: bash
+    env:
+      TAG: ${{ inputs.tag }}
+      PLATFORM: ${{ matrix.platform }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Download CLI bundle and SHA256SUMS
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ -z "$TAG" ]; then
+            TAG=$(curl -fsSL -H "Authorization: Bearer $GH_TOKEN" \
+              "https://api.github.com/repos/${GITHUB_REPOSITORY}/releases?per_page=1" \
+              | python -I -c "import json, sys; print(json.load(sys.stdin)[0]['tag_name'])")
+            echo "No tag given; testing the newest release: $TAG"
+          fi
+          case "$TAG" in v[0-9]*) ;; *) echo "tag must look like v3.0.1-rc.2: $TAG"; exit 1 ;; esac
+          VERSION="${TAG#v}"
+          ASSET="labrynth-cli-${VERSION}-${PLATFORM}.tar.gz"
+          BASE="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}"
+          curl -fsSL --retry 5 -o SHA256SUMS "$BASE/SHA256SUMS"
+          curl -fsSL --retry 5 -o "$ASSET" "$BASE/$ASSET"
+          echo "ASSET=$ASSET" >> "$GITHUB_ENV"
+
+      - name: Check against SHA256SUMS
+        run: |
+          python -I - "$ASSET" <<'EOF'
+          import hashlib, sys
+          name = sys.argv[1]
+          want = {n: h for h, n in (line.split() for line in open("SHA256SUMS") if line.strip())}
+          got = hashlib.sha256(open(name, "rb").read()).hexdigest()
+          print(f"{name}: {got}")
+          sys.exit(0 if want.get(name) == got else f"checksum mismatch or missing for {name}")
+          EOF
+
+      - name: Unpack
+        run: |
+          mkdir bundle
+          tar xzf "$ASSET" -C bundle
+          ls bundle/LabrynthCLI
+
+      - name: Smoke test
+        run: python -I scripts/release-smoke.py --bundle bundle/LabrynthCLI
