@@ -25,6 +25,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   pose and a cartoon flash (still off under reduced motion).
 
 ### Fixed
+- Windows in-app update: the update no longer deletes the uninstaller. The uninstaller and the
+  shortcut icon are copied into the new version's folder, and Settings > Apps shows the new
+  version. Uninstalling removes the whole install folder, including files a later update added.
 - Windows installer: installing over Labrynth 3.0.0 (an all-users install) now removes that copy
   first instead of installing a second, per-user copy beside it. Windows asks once for
   administrator permission; if the removal fails, setup stops and says how to remove it by hand.

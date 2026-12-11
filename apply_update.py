@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Protocol
 
 from app_version import APP_VERSION_ENV
+from installer_files import finish_install
 
 EXIT_OK = 0
 EXIT_FAILED = 1
@@ -60,6 +61,7 @@ class Dependencies:
     sleep: Callable[[float], None]
     clock: Callable[[], float]
     spawn: Callable[[Sequence[str]], Launched]
+    finish_install: Callable[[Path, Path], None]
 
 
 def parse_args(argv: Sequence[str]) -> ApplyArgs:
@@ -147,6 +149,14 @@ def remove_staging(staged: Path) -> None:
         shutil.rmtree(root, ignore_errors=True)
 
 
+def complete_update(args: ApplyArgs, old: Path, deps: Dependencies) -> int:
+    """Carry the installer's files over, then delete the old copy and the download."""
+    deps.finish_install(old, args.install)
+    shutil.rmtree(old, ignore_errors=True)
+    remove_staging(args.staged)
+    return EXIT_OK
+
+
 def run_apply_update(args: ApplyArgs, executable: Path, deps: Dependencies) -> int:
     """Run the whole update and return the process exit status."""
     relative = executable.relative_to(args.staged)
@@ -163,13 +173,9 @@ def run_apply_update(args: ApplyArgs, executable: Path, deps: Dependencies) -> i
         remove_staging(args.staged)
         return EXIT_FAILED
     if not args.relaunch:
-        shutil.rmtree(old, ignore_errors=True)
-        remove_staging(args.staged)
-        return EXIT_OK
+        return complete_update(args, old, deps)
     if survives_start_window(deps.spawn([str(launcher)]), deps):
-        shutil.rmtree(old, ignore_errors=True)
-        remove_staging(args.staged)
-        return EXIT_OK
+        return complete_update(args, old, deps)
     restore_folders(args.install, old)
     deps.spawn([str(launcher)])
     remove_staging(args.staged)
@@ -258,5 +264,7 @@ def main(argv: Sequence[str], executable: Path) -> int:
     def spawn(command: Sequence[str]) -> Launched:
         return spawn_detached(command, args.staged)
 
-    deps = Dependencies(is_alive=is_process_alive, sleep=time.sleep, clock=time.monotonic, spawn=spawn)
+    deps = Dependencies(
+        is_alive=is_process_alive, sleep=time.sleep, clock=time.monotonic, spawn=spawn, finish_install=finish_install
+    )
     return run_apply_update(args, executable, deps)

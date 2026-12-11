@@ -43,6 +43,11 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 Source: "..\dist\Labrynth\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "..\installer\icons\labrynth-icon.ico"; DestDir: "{app}"; Flags: ignoreversion
 
+[UninstallDelete]
+; An in-app update replaces the bundle with files this installer never recorded, so
+; remove the whole folder on uninstall. User data lives in ~/.reacher, outside it.
+Type: filesandordirs; Name: "{app}"
+
 [Icons]
 Name: "{group}\Labrynth"; Filename: "{app}\Labrynth.exe"; IconFilename: "{app}\labrynth-icon.ico"
 Name: "{group}\{cm:UninstallProgram,Labrynth}"; Filename: "{uninstallexe}"
