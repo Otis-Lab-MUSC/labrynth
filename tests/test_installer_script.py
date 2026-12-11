@@ -37,3 +37,7 @@ def test_an_all_users_install_of_the_same_app_is_removed_before_installing() -> 
     assert "function PrepareToInstall(" in code
     assert "HKLM32" in code and "HKLM64" in code
     assert "ShellExec('runas'" in code
+
+
+def test_uninstall_removes_files_an_in_app_update_added() -> None:
+    assert 'Type: filesandordirs; Name: "{app}"' in section("UninstallDelete")

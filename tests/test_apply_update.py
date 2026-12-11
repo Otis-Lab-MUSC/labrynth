@@ -65,6 +65,7 @@ class Harness:
     clock_value: float = 0.0
     alive_checks: list[int] = field(default_factory=list)
     alive_for: int = 0
+    finished: list[tuple[Path, Path]] = field(default_factory=list)
 
     def is_alive(self, pid: int) -> bool:
         self.alive_checks.append(pid)
@@ -82,8 +83,18 @@ class Harness:
         index = len(self.launched) - 1
         return self.processes[index] if index < len(self.processes) else FakeProcess(survived_polls=10**6)
 
+    def finish_install(self, old: Path, install: Path) -> None:
+        self.finished.append((old, install))
+        assert old.is_dir(), "the old copy must still exist when installer files are carried over"
+
     def dependencies(self) -> Dependencies:
-        return Dependencies(is_alive=self.is_alive, sleep=self.sleep, clock=self.clock, spawn=self.spawn)
+        return Dependencies(
+            is_alive=self.is_alive,
+            sleep=self.sleep,
+            clock=self.clock,
+            spawn=self.spawn,
+            finish_install=self.finish_install,
+        )
 
     def args(self, relaunch: bool = True) -> ApplyArgs:
         return ApplyArgs(staged=self.staged, install=self.install, pid=4242, relaunch=relaunch)
@@ -196,6 +207,32 @@ def test_success_swaps_relaunches_and_deletes_the_old_copy(harness: Harness) -> 
     assert harness.launched == [[str(harness.install / LAUNCHER_NAME)]]
 
 
+def test_success_finishes_the_install_from_the_old_copy(harness: Harness) -> None:
+    run(harness)
+
+    assert harness.finished == [(harness.install.parent / (harness.install.name + OLD_SUFFIX), harness.install)]
+
+
+def test_success_without_relaunch_finishes_the_install(harness: Harness) -> None:
+    run(harness, relaunch=False)
+
+    assert len(harness.finished) == 1
+
+
+def test_rollback_does_not_finish_the_install(harness: Harness) -> None:
+    harness.processes = [FakeProcess(exit_code=1, survived_polls=1)]
+
+    assert run(harness) == EXIT_ROLLED_BACK
+    assert harness.finished == []
+
+
+def test_a_failed_swap_does_not_finish_the_install(harness: Harness) -> None:
+    harness.staged.rename(harness.staged.parent / "elsewhere")
+
+    assert run(harness) == EXIT_FAILED
+    assert harness.finished == []
+
+
 def test_waits_for_the_old_process_before_touching_folders(harness: Harness) -> None:
     harness.alive_for = 2
     seen: list[str] = []
@@ -205,7 +242,13 @@ def test_waits_for_the_old_process_before_touching_folders(harness: Harness) -> 
         seen.append(marker_of(harness.install))
         return original_spawn(command)
 
-    deps = Dependencies(is_alive=harness.is_alive, sleep=harness.sleep, clock=harness.clock, spawn=spawn_and_record)
+    deps = Dependencies(
+        is_alive=harness.is_alive,
+        sleep=harness.sleep,
+        clock=harness.clock,
+        spawn=spawn_and_record,
+        finish_install=harness.finish_install,
+    )
 
     run_apply_update(harness.args(), harness.staged / LAUNCHER_NAME, deps)
 
