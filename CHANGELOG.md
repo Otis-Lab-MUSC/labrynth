@@ -12,6 +12,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [3.0.1] - 2026-12-30
+
 ### Changed
 - CI compiles the Windows installer script (`installer-script` job) on every PR.
 - Stable release notes say macOS is built but untested, and describe the 3.0.0 upgrade on Windows.
